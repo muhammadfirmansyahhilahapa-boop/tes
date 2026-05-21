@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Froggy Jumps - Math Adventure</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Fredoka:wght@400;600&display=swap');
+        body { font-family: 'Fredoka', sans-serif; overflow: hidden; background-color: #0f172a; }
+        .game-canvas { touch-action: none; background: linear-gradient(to bottom, #1e3a8a, #3b82f6); }
+        .player-pane { border: 2px solid rgba(255,255,255,0.1); transition: all 0.3s ease; }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col text-white">
+
+    <div id="ui-overlay" class="absolute inset-0 z-50 flex items-center justify-center bg-blue-900/90 p-4">
+        <div class="bg-white text-blue-900 p-8 rounded-3xl shadow-2xl text-center max-w-md w-full">
+            <h1 class="text-4xl font-bold mb-6">🐸 Froggy Jumps</h1>
+            <p class="mb-8">Pilih mode bermain untuk memulai petualangan matematika!</p>
+            <div class="grid grid-cols-1 gap-4">
+                <button onclick="startGame(1)" class="p-4 bg-green-500 hover:bg-green-600 text-white rounded-xl font-bold text-xl">Solo Mode</button>
+                <button onclick="startGame(2)" class="p-4 bg-yellow-500 hover:bg-yellow-600 text-white rounded-xl font-bold text-xl">Duel Mode (2 Player)</button>
+                <button onclick="startGame(4)" class="p-4 bg-purple-500 hover:bg-purple-600 text-white rounded-xl font-bold text-xl">Squad Mode (4 Player)</button>
+            </div>
+        </div>
+    </div>
+
+    <button id="fs-btn" onclick="toggleFS()" class="absolute top-4 right-4 z-40 bg-white/20 p-2 rounded-full backdrop-blur-sm">
+        ⛶
+    </button>
+
+    <div id="game-container" class="grid h-full w-full gap-2 p-2">
+        <!-- Canvas areas will be generated dynamically -->
+    </div>
+
+    <script>
+        let gameMode = 1; // 1, 2, or 4
+        const players = [];
+        let isRunning = false;
+
+        class GameEngine {
+            constructor(id, container) {
+                this.id = id;
+                this.canvas = document.createElement('canvas');
+                this.ctx = this.canvas.getContext('2d');
+                container.appendChild(this.canvas);
+                
+                this.score = 0;
+                this.frogY = 0;
+                this.frogJumpProgress = 0;
+                this.isSinking = false;
+                this.particles = [];
+                this.question = { q: "2 x 3", a: 6, options: [6, 4, 8, 2] };
+                
+                this.resize();
+                window.addEventListener('resize', () => this.resize());
+                this.generateQuestion();
+            }
+
+            resize() {
+                this.canvas.width = this.canvas.offsetWidth;
+                this.canvas.height = this.canvas.offsetHeight;
+            }
+
+            generateQuestion() {
+                const ops = ['x', '÷'];
+                const op = ops[Math.floor(Math.random() * ops.length)];
+                let a, b, res;
+                if(op === 'x') {
+                    a = Math.floor(Math.random() * 9) + 1;
+                    b = Math.floor(Math.random() * 9) + 1;
+                    res = a * b;
+                } else {
+                    res = Math.floor(Math.random() * 9) + 1;
+                    b = Math.floor(Math.random() * 9) + 1;
+                    a = res * b;
+                }
+                const wrong = [res+1, res-1, res+2, res-2].filter(x => x > 0 && x !== res);
+                const options = [res, ...wrong.slice(0,3)].sort(() => Math.random() - 0.5);
+                this.question = { q: `${a} ${op} ${b}`, a: res, options };
+            }
+
+            draw() {
+                const ctx = this.ctx;
+                ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+                
+                // Draw Water
+                ctx.fillStyle = '#1e3a8a';
+                ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+
+                // Draw Lily Pads
+                ctx.fillStyle = '#22c55e';
+                ctx.beginPath();
+                ctx.arc(this.canvas.width/2, this.canvas.height - 50, 60, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Draw Frog
+                ctx.font = '50px sans-serif';
+                ctx.fillText('🐸', this.canvas.width/2 - 25, this.canvas.height - 40 - (this.isSinking ? 0 : 20));
+
+                // Draw Rain
+                ctx.fillStyle = 'rgba(255,255,255,0.3)';
+                for(let i=0; i<5; i++) {
+                    ctx.fillRect(Math.random() * this.canvas.width, Math.random() * this.canvas.height, 2, 10);
+                }
+            }
+
+            handleAnswer(val) {
+                if(val === this.question.a) {
+                    this.score++;
+                    this.generateQuestion();
+                } else {
+                    this.isSinking = true;
+                    setTimeout(() => this.isSinking = false, 1000);
+                }
+            }
+        }
+
+        function startGame(mode) {
+            gameMode = mode;
+            document.getElementById('ui-overlay').classList.add('hidden');
+            const container = document.getElementById('game-container');
+            container.innerHTML = '';
+            
+            // Set grid based on mode
+            const cols = mode === 1 ? 'grid-cols-1' : (mode === 2 ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-4');
+            container.className = `grid ${cols} h-full w-full gap-2 p-2`;
+
+            for(let i=0; i<mode; i++) {
+                const wrapper = document.createElement('div');
+                wrapper.className = 'player-pane flex flex-col bg-blue-800/50 rounded-2xl p-2 relative';
+                wrapper.innerHTML = `
+                    <div class="text-center font-bold text-xl py-2">Player ${i+1} - Skor: <span id="s-${i}">0</span></div>
+                    <div class="flex-grow relative"></div>
+                    <div class="text-center text-2xl font-bold p-4 bg-white text-blue-900 rounded-xl mb-2" id="q-${i}">?</div>
+                    <div class="grid grid-cols-2 gap-2" id="controls-${i}"></div>
+                `;
+                container.appendChild(wrapper);
+                
+                const engine = new GameEngine(i, wrapper.querySelector('.flex-grow'));
+                players.push(engine);
+                renderControls(i);
+            }
+            isRunning = true;
+            animate();
+        }
+
+        function renderControls(i) {
+            const ctrl = document.getElementById(`controls-${i}`);
+            const p = players[i];
+            ctrl.innerHTML = '';
+            p.question.options.forEach(opt => {
+                const btn = document.createElement('button');
+                btn.className = 'bg-green-500 hover:bg-green-600 p-4 rounded-xl font-bold shadow-lg';
+                btn.innerText = opt;
+                btn.onclick = () => {
+                    p.handleAnswer(opt);
+                    document.getElementById(`s-${i}`).innerText = p.score;
+                    updateQuestionUI(i);
+                };
+                ctrl.appendChild(btn);
+            });
+            document.getElementById(`q-${i}`).innerText = p.question.q;
+        }
+
+        function updateQuestionUI(i) {
+            document.getElementById(`q-${i}`).innerText = players[i].question.q;
+            renderControls(i);
+        }
+
+        function animate() {
+            if(!isRunning) return;
+            players.forEach(p => p.draw());
+            requestAnimationFrame(animate);
+        }
+
+        function toggleFS() {
+            if (!document.fullscreenElement) document.documentElement.requestFullscreen();
+            else document.exitFullscreen();
+        }
+    </script>
+</body>
+</html>
